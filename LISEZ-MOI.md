@@ -20,8 +20,12 @@ Tous les calques affichés redonnent **exactement** l'image d'origine.
 1. Ouvrez ou glissez une image dans la fenêtre.
 2. Si un élément n'est pas trouvé tout seul (un panneau, un mot…), cliquez sur
    **« Entourer un élément à la main »** et dessinez un rectangle autour. Vous pouvez en dessiner plusieurs.
-3. Cliquez sur **« Décomposer »**.
-4. Les résultats sont dans le dossier **« nom de l'image - calques »**, à côté de l'image.
+3. Cliquez sur **« Décomposer »**. La case **« Détourage très précis »** repasse l'IA en pleine
+   résolution le long des contours (cheveux, doigts) : idéal pour les grandes photos, mais plus lent.
+4. **Retoucher un détourage :** cliquez sur le calque dans la liste, choisissez le pinceau
+   **Ajouter** (vert) ou **Enlever** (rouge), réglez la taille et peignez sur l'image.
+   « Annuler le dernier coup » revient en arrière. Puis **« Enregistrer les retouches »**.
+5. Les résultats sont dans le dossier **« nom de l'image - calques »**, à côté de l'image.
 
 **Textes modifiables :** ouvrez le PSD dans Photoshop, puis *Fichier > Scripts > Parcourir…*
 et choisissez le fichier `… - textes modifiables.jsx`. Un groupe « Textes modifiables » (masqué) est ajouté.

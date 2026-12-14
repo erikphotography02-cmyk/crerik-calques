@@ -131,7 +131,7 @@ def filtre_guide(bgr, p, r=9, eps=1e-3):
     return np.where(bord, q, p)
 
 
-def affiner_detourage(bgr, p, detoureur, progression=None):
+def affiner_detourage(bgr, p, detoureur, progression=None, tuiles=True):
     """Second passage de l'IA, recadré sur chaque grand sujet : bords bien plus précis."""
     H, W = p.shape
     m = (p > 0.5).astype(np.uint8)
@@ -156,7 +156,49 @@ def affiner_detourage(bgr, p, detoureur, progression=None):
         if x1 < W: fx[-r:] = np.linspace(1, 0, r)
         f = fy[:, None] * fx[None, :]
         out[y0:y1, x0:x1] = pc * f + out[y0:y1, x0:x1] * (1 - f)
+        # grandes photos (ex. 45 Mpx) : troisième passage par tuiles, le long des bords seulement
+        if tuiles and max(x1 - x0, y1 - y0) > 1600:
+            if progression:
+                progression("Détourage très précis des contours…", 0.2)
+            out[y0:y1, x0:x1] = affiner_bords_tuiles(bgr[y0:y1, x0:x1], out[y0:y1, x0:x1], detoureur)
     return filtre_guide(bgr, out)
+
+
+def affiner_bords_tuiles(bgr, p, detoureur, taille=1024):
+    """Repasse l'IA en pleine résolution sur des tuiles posées le long du contour.
+    Le résultat n'est accepté que dans une bande étroite autour du contour déjà trouvé."""
+    H, W = p.shape
+    reduc = max(H, W) / 1024.0                       # finesse du passage précédent
+    largeur = int(max(6, 2.5 * reduc))               # bande où l'on accepte la correction
+    dur = (p > 0.5).astype(np.uint8)
+    contour = cv2.morphologyEx(dur, cv2.MORPH_GRADIENT, K(3))
+    contour |= ((p > 0.05) & (p < 0.95)).astype(np.uint8)
+    bande = cv2.dilate(contour, K(2 * largeur + 1))
+    if bande.sum() == 0:
+        return p
+    acc = np.zeros((H, W), np.float32)
+    poids = np.zeros((H, W), np.float32)
+    pas = int(taille * 0.7)
+    fen = np.outer(np.hanning(taille), np.hanning(taille)).astype(np.float32) + 1e-3
+    for ty in range(0, max(H - taille, 0) + pas, pas):
+        for tx in range(0, max(W - taille, 0) + pas, pas):
+            y0, x0 = min(ty, max(H - taille, 0)), min(tx, max(W - taille, 0))
+            y1, x1 = min(y0 + taille, H), min(x0 + taille, W)
+            if bande[y0:y1, x0:x1].sum() == 0:
+                continue
+            tuile = bgr[y0:y1, x0:x1]
+            pt = detoureur(tuile)
+            # une tuile sans contexte peut se tromper : on la recale sur le masque connu
+            ref = p[y0:y1, x0:x1]
+            if np.abs((pt > 0.5).astype(np.float32) - (ref > 0.5)).mean() > 0.15:
+                continue
+            w = fen[:y1 - y0, :x1 - x0]
+            acc[y0:y1, x0:x1] += pt * w
+            poids[y0:y1, x0:x1] += w
+    ok = (poids > 0.05) & (bande > 0)
+    fin = np.where(ok, acc / np.maximum(poids, 1e-6), p)
+    douce = cv2.GaussianBlur(ok.astype(np.float32), (0, 0), max(2, largeur / 3))
+    return fin * douce + p * (1 - douce)
 
 
 class Remplisseur:
@@ -273,7 +315,7 @@ def masque_texte(O, ligne):
 
 
 # ----------------------------------------------------------------------------- décomposition
-def decomposer(bgr, rectangles=(), avec_textes=True, avec_sujets=True, progression=None):
+def decomposer(bgr, rectangles=(), avec_textes=True, avec_sujets=True, progression=None, tres_precis=True):
     """bgr : image (uint8). rectangles : [(x, y, l, h), ...] éléments choisis à la main."""
     def prog(t, f):
         if progression:
@@ -288,7 +330,7 @@ def decomposer(bgr, rectangles=(), avec_textes=True, avec_sujets=True, progressi
     if avec_sujets:
         prog("Détourage des sujets…", 0.08)
         det = Detoureur(progression)
-        p = affiner_detourage(bgr, det(bgr), det, progression)
+        p = affiner_detourage(bgr, det(bgr), det, progression, tuiles=tres_precis)
 
     # 2. textes -----------------------------------------------------------------
     textes = []
