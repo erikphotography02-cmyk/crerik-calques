@@ -119,6 +119,46 @@ class Detoureur:
         return cv2.resize(out.astype(np.float32), (W, H), interpolation=cv2.INTER_LANCZOS4).clip(0, 1)
 
 
+def filtre_guide(bgr, p, r=9, eps=1e-3):
+    """Recale les bords du masque sur les vrais contours de l'image (cheveux, doigts)."""
+    g = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY).astype(np.float32) / 255
+    box = lambda a: cv2.boxFilter(a, -1, (r, r))
+    mI, mp = box(g), box(p)
+    a = (box(g * p) - mI * mp) / (box(g * g) - mI * mI + eps)
+    b = mp - a * mI
+    q = np.clip(box(a) * g + box(b), 0, 1)
+    bord = cv2.dilate(((p > 0.03) & (p < 0.97)).astype(np.uint8), K(7)) > 0
+    return np.where(bord, q, p)
+
+
+def affiner_detourage(bgr, p, detoureur, progression=None):
+    """Second passage de l'IA, recadré sur chaque grand sujet : bords bien plus précis."""
+    H, W = p.shape
+    m = (p > 0.5).astype(np.uint8)
+    n, lab, st, _ = cv2.connectedComponentsWithStats(m, 8)
+    grands = [i for i in range(1, n) if st[i, 4] >= H * W * 0.03]
+    out = p.copy()
+    for k, i in enumerate(grands):
+        x, y, w, h = st[i, :4]
+        if w * h > 0.8 * H * W:          # le sujet remplit déjà l'image : rien à gagner
+            continue
+        mg = int(0.08 * max(w, h)) + 8
+        x0, y0, x1, y1 = max(0, x - mg), max(0, y - mg), min(W, x + w + mg), min(H, y + h + mg)
+        if progression:
+            progression("Détourage précis des personnes…", 0.12 + 0.08 * k / max(len(grands), 1))
+        pc = detoureur(bgr[y0:y1, x0:x1])
+        # fondu près des bords du recadrage (sauf aux bords de l'image)
+        fy = np.ones(y1 - y0, np.float32); fx = np.ones(x1 - x0, np.float32)
+        r = max(4, mg // 2)
+        if y0 > 0: fy[:r] = np.linspace(0, 1, r)
+        if y1 < H: fy[-r:] = np.linspace(1, 0, r)
+        if x0 > 0: fx[:r] = np.linspace(0, 1, r)
+        if x1 < W: fx[-r:] = np.linspace(1, 0, r)
+        f = fy[:, None] * fx[None, :]
+        out[y0:y1, x0:x1] = pc * f + out[y0:y1, x0:x1] * (1 - f)
+    return filtre_guide(bgr, out)
+
+
 class Remplisseur:
     """Reconstruit le fond dans les trous : LaMa si disponible, sinon méthode simple."""
 
@@ -247,7 +287,8 @@ def decomposer(bgr, rectangles=(), avec_textes=True, avec_sujets=True, progressi
     p = None
     if avec_sujets:
         prog("Détourage des sujets…", 0.08)
-        p = Detoureur(progression)(bgr)
+        det = Detoureur(progression)
+        p = affiner_detourage(bgr, det(bgr), det, progression)
 
     # 2. textes -----------------------------------------------------------------
     textes = []

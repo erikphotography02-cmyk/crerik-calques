@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QFileDialog, QFrame, QGr
 
 from . import export, moteur
 
-VERSION = "1.0"
+VERSION = "1.1"
 FORMATS = "Images (*.jpg *.jpeg *.png *.webp *.tif *.tiff *.bmp)"
 APERCU_MAX = 1800
 
