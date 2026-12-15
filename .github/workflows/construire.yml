@@ -32,6 +32,8 @@ jobs:
           --collect-data rapidocr_onnxruntime
           --collect-submodules rapidocr_onnxruntime
           --collect-data psd_tools
+          --collect-all pypdfium2
+          --collect-all pypdfium2_raw
           --hidden-import psd_tools
           --exclude-module pkg_resources
 

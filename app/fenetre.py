@@ -13,8 +13,8 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QFileDialog, QFrame, QGr
 
 from . import export, moteur
 
-VERSION = "1.2"
-FORMATS = "Images (*.jpg *.jpeg *.png *.webp *.tif *.tiff *.bmp)"
+VERSION = "1.3"
+FORMATS = "Images et PDF (*.jpg *.jpeg *.png *.webp *.tif *.tiff *.bmp *.pdf)"
 APERCU_MAX = 1800
 
 
@@ -284,8 +284,19 @@ class Fenetre(QMainWindow):
             self.ouvrir(p)
 
     def ouvrir(self, chemin):
+        self.page = 0
         try:
-            img = moteur.lire_image(chemin)
+            if chemin.lower().endswith(".pdf"):
+                n = moteur.pages_pdf(chemin)
+                if n > 1:
+                    from PySide6.QtWidgets import QInputDialog
+                    num, ok = QInputDialog.getInt(self, "Affiche PDF", f"Ce PDF a {n} pages.\nQuelle page voulez-vous décomposer ?", 1, 1, n)
+                    if not ok:
+                        return
+                    self.page = num - 1
+                self.l_etat.setText("Préparation de la page du PDF (300 ppp)…")
+                QApplication.processEvents()
+            img = moteur.lire_image(chemin, self.page)
         except Exception as e:
             QMessageBox.warning(self, "Image illisible", f"Je n'arrive pas à ouvrir ce fichier.\n\n{e}")
             return
@@ -336,6 +347,8 @@ class Fenetre(QMainWindow):
         if self.image is None:
             return
         base = os.path.splitext(os.path.basename(self.chemin))[0]
+        if self.chemin.lower().endswith(".pdf") and moteur.pages_pdf(self.chemin) > 1:
+            base += f" - page {self.page + 1}"
         dossier = os.path.join(os.path.dirname(self.chemin), base + " - calques")
         options = {"textes": self.c_textes.isChecked(), "sujets": self.c_sujets.isChecked(),
                    "precis": self.c_precis.isChecked(),
@@ -483,7 +496,7 @@ class Fenetre(QMainWindow):
 
     def aide(self):
         QMessageBox.information(self, "Aide", (
-            "1. Ouvrez ou glissez une photo ou une affiche.\n"
+            "1. Ouvrez ou glissez une photo ou une affiche (JPG, PNG, TIFF… ou PDF).\n"
             "2. Si un élément n'est pas trouvé tout seul (un panneau, un mot…), cliquez sur "
             "« Entourer un élément à la main » et dessinez un rectangle autour.\n"
             "3. Cliquez sur « Décomposer ».\n"

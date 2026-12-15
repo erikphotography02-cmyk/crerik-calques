@@ -26,7 +26,34 @@ def u8(a):
     return np.clip(a, 0, 255).astype(np.uint8)
 
 
-def lire_image(chemin):
+def pages_pdf(chemin):
+    import pypdfium2 as pdfium
+    doc = pdfium.PdfDocument(chemin)
+    try:
+        return len(doc)
+    finally:
+        doc.close()
+
+
+def lire_pdf(chemin, page=0, dpi=300, cote_max=8000):
+    """Transforme une page de PDF en image (300 ppp, plus grand côté limité à 8000 px)."""
+    import pypdfium2 as pdfium
+    doc = pdfium.PdfDocument(chemin)
+    try:
+        p = doc[page]
+        l, h = p.get_size()                              # en points (1/72 de pouce)
+        echelle = min(dpi / 72, cote_max / max(l, h))
+        img = p.render(scale=echelle, fill_color=(255, 255, 255, 255)).to_numpy()
+    finally:
+        doc.close()
+    if img.ndim == 3 and img.shape[2] == 4:
+        img = img[..., :3]
+    return cv2.cvtColor(np.ascontiguousarray(img), cv2.COLOR_RGB2BGR) if img.ndim == 3 else cv2.cvtColor(img, cv2.COLOR_GRAY2BGR)
+
+
+def lire_image(chemin, page=0):
+    if chemin.lower().endswith(".pdf"):
+        return lire_pdf(chemin, page)
     data = np.fromfile(chemin, dtype=np.uint8)          # accepte les accents dans les chemins Windows
     img = cv2.imdecode(data, cv2.IMREAD_UNCHANGED)
     if img is None:

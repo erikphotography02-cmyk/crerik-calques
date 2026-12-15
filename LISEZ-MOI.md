@@ -17,7 +17,7 @@ Tous les calques affichés redonnent **exactement** l'image d'origine.
 
 ## Utilisation
 
-1. Ouvrez ou glissez une image dans la fenêtre.
+1. Ouvrez ou glissez une image ou un **PDF** dans la fenêtre (un PDF de plusieurs pages : choisissez la page).
 2. Si un élément n'est pas trouvé tout seul (un panneau, un mot…), cliquez sur
    **« Entourer un élément à la main »** et dessinez un rectangle autour. Vous pouvez en dessiner plusieurs.
 3. Cliquez sur **« Décomposer »**. La case **« Détourage très précis »** repasse l'IA en pleine
