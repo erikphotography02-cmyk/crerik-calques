@@ -283,7 +283,7 @@ class Remplisseur:
             img[y0:y1, x0:x1] = crop * (1 - douce) + rempli * douce
             if progression:
                 progression("Reconstruction du fond", i / max(n - 1, 1))
-        return img
+        return np.clip(img, 0, 255)          # le lissage peut dépasser 0-255 : on reste dans les couleurs réelles
 
 
 def lecteur_texte():

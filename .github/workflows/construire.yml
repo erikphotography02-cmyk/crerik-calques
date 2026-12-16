@@ -52,6 +52,25 @@ jobs:
           Get-Content "$env:LOCALAPPDATA\CrerikCalques\journal.txt"
           if (-not (Test-Path "tests\carte - calques\carte - calques.psd")) { throw "Le PSD n'a pas été créé" }
           Get-ChildItem "tests\carte - calques\carte - éléments PNG" | Select-Object -First 30 Name
+          $ligne = Select-String -Path "$env:LOCALAPPDATA\CrerikCalques\journal.txt" -Pattern "cart avec l'original : ([0-9.]+)" | Select-Object -Last 1
+          $ecart = [double]$ligne.Matches[0].Groups[1].Value
+          Write-Host "Ecart avec l'original : $ecart"
+          if ($ecart -gt 2) { Write-Host "::warning::Les calques ne redonnent pas exactement l'image (ecart $ecart)" }
+
+      - name: Garder un aperçu de l'essai (branche resultats-essai)
+        continue-on-error: true
+        run: |
+          New-Item -ItemType Directory -Force essai | Out-Null
+          Copy-Item "tests\carte - calques\carte - éléments PNG\00 - Fond reconstruit.png" essai\fond.png
+          Copy-Item "tests\carte - calques\carte - éléments PNG\01 - Sujet principal.png" essai\sujet.png
+          Copy-Item "$env:LOCALAPPDATA\CrerikCalques\journal.txt" essai\journal.txt
+          git config user.name "essai-automatique"; git config user.email "essai@invalid"
+          git checkout --orphan resultats-essai
+          git rm -rf --cached . | Out-Null
+          git add -f essai
+          git commit -m "Resultat de l'essai Windows"
+          git push -f origin resultats-essai
+          git checkout -f main
 
       - name: Créer l'installateur
         run: |
