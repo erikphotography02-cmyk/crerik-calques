@@ -13,6 +13,7 @@ permissions:
 jobs:
   windows:
     runs-on: windows-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
@@ -36,6 +37,21 @@ jobs:
           --collect-all pypdfium2_raw
           --hidden-import psd_tools
           --exclude-module pkg_resources
+
+      - name: Joindre les bibliothèques Microsoft (Visual C++) au programme
+        run: |
+          foreach ($d in "msvcp140.dll","msvcp140_1.dll","msvcp140_2.dll","vcruntime140.dll","vcruntime140_1.dll","concrt140.dll","vcomp140.dll") {
+            $src = Join-Path $env:WINDIR "System32\$d"
+            if (Test-Path $src) { Copy-Item $src "dist\CrerikCalques\_internal\" -Force; Copy-Item $src "dist\CrerikCalques\" -Force }
+          }
+
+      - name: Essai réel sur Windows (décomposition de la carte du club)
+        run: |
+          $p = Start-Process -FilePath "dist\CrerikCalques\CrerikCalques.exe" -ArgumentList "--decomposer", "$PWD\tests\carte.png" -Wait -PassThru
+          Write-Host "Code de sortie : $($p.ExitCode)"
+          Get-Content "$env:LOCALAPPDATA\CrerikCalques\journal.txt"
+          if (-not (Test-Path "tests\carte - calques\carte - calques.psd")) { throw "Le PSD n'a pas été créé" }
+          Get-ChildItem "tests\carte - calques\carte - éléments PNG" | Select-Object -First 30 Name
 
       - name: Créer l'installateur
         run: |

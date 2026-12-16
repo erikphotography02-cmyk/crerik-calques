@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QFileDialog, QFrame, QGr
 
 from . import export, moteur
 
-VERSION = "1.3"
+VERSION = "1.4"
 FORMATS = "Images et PDF (*.jpg *.jpeg *.png *.webp *.tif *.tiff *.bmp *.pdf)"
 APERCU_MAX = 1800
 
@@ -48,8 +48,8 @@ class Travail(QObject):
                                               png=self.options["png"], textes=self.options["jsx"])
             self.fini.emit(res, sorties)
         except Exception as e:
-            traceback.print_exc()
-            self.erreur.emit(str(e))
+            traceback.print_exc()          # va dans le journal
+            self.erreur.emit(f"{e}\n\nDétail enregistré dans %LOCALAPPDATA%\\CrerikCalques\\journal.txt")
 
 
 # ----------------------------------------------------------------------------- zone d'image

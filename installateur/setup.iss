@@ -1,6 +1,6 @@
 ; Installateur Windows de Crerik Calques (Inno Setup 6)
 #define MyAppName "Crerik Calques"
-#define MyAppVersion "1.3"
+#define MyAppVersion "1.4"
 #define MyAppPublisher "Crerik-photography (avec l'IA Claude)"
 #define MyAppExeName "CrerikCalques.exe"
 
@@ -20,7 +20,9 @@ SolidCompression=yes
 WizardStyle=modern
 ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=lowest
-PrivilegesRequiredOverridesAllowed=dialog
+DisableDirPage=yes
+DisableProgramGroupPage=yes
+CloseApplications=yes
 
 [Languages]
 Name: "french"; MessagesFile: "compiler:Languages\French.isl"
