@@ -278,6 +278,8 @@ class Remplisseur:
             if rempli is None:
                 rempli = cv2.inpaint(u8(crop), t, 5, cv2.INPAINT_TELEA).astype(np.float32)
                 rempli = np.where(t[..., None] > 0, (rempli + pushpull(crop, t)) / 2, crop)
+            # hors du trou, on garde exactement les pixels d'origine (LaMa travaille en 512 px et les adoucit)
+            rempli = np.where(t[..., None] > 0, rempli, crop)
             douce = cv2.GaussianBlur(t.astype(np.float32), (0, 0), 1.5)[..., None]
             douce = np.maximum(douce, (t > 0)[..., None].astype(np.float32))
             img[y0:y1, x0:x1] = crop * (1 - douce) + rempli * douce
