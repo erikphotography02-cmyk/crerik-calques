@@ -26,6 +26,9 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt pyinstaller
 
+      - name: Tests rapides
+        run: python tests/test_noms.py
+
       - name: Créer le programme
         run: >
           pyinstaller crerik_calques.py --noconfirm --windowed --name CrerikCalques

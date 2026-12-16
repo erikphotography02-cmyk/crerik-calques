@@ -12,6 +12,14 @@ def nom_fichier(s):
     return s[:60] or "calque"
 
 
+def nom_calque(s):
+    """Photoshop range les noms de calques dans un vieil alphabet (Mac Roman) :
+    on enlève les signes qu'il ne connaît pas (★, emoji…), les accents français restent."""
+    propre = "".join(c for c in s if c.encode("mac_roman", errors="ignore"))
+    propre = " ".join(propre.split()).strip()
+    return propre[:60] or "Calque"
+
+
 def enregistrer_psd(res, chemin):
     from psd_tools import PSDImage
     from psd_tools.api.layers import Group, PixelLayer
@@ -21,16 +29,16 @@ def enregistrer_psd(res, chemin):
         chemin = os.path.splitext(chemin)[0] + ".psb"
     psd = PSDImage.new("RGB", (res.largeur, res.hauteur))   # passe seul en PSB au-delà de 30 000 px
 
-    ref = PixelLayer.frompil(Image.fromarray(res.original_rgb), psd, "Image d'origine (référence)", 0, 0)
+    ref = PixelLayer.frompil(Image.fromarray(res.original_rgb), psd, nom_calque("Image d'origine (référence)"), 0, 0)
     ref.visible = False
     groupes = {}
     for c in res.calques:
         if c.groupe == "Fond":
-            PixelLayer.frompil(Image.fromarray(c.rgba, "RGBA").convert("RGB"), psd, c.nom, c.y, c.x)
+            PixelLayer.frompil(Image.fromarray(c.rgba, "RGBA").convert("RGB"), psd, nom_calque(c.nom), c.y, c.x)
             continue
         if c.groupe not in groupes:
-            groupes[c.groupe] = Group.new(psd, c.groupe, open_folder=True)
-        PixelLayer.frompil(Image.fromarray(c.rgba, "RGBA"), groupes[c.groupe], c.nom, c.y, c.x)
+            groupes[c.groupe] = Group.new(psd, nom_calque(c.groupe), open_folder=True)
+        PixelLayer.frompil(Image.fromarray(c.rgba, "RGBA"), groupes[c.groupe], nom_calque(c.nom), c.y, c.x)
     psd.save(chemin)
     return chemin
 
