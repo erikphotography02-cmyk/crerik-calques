@@ -127,6 +127,7 @@ class Resultat:
     original_rgb: np.ndarray
     calques: list = field(default_factory=list)   # du bas vers le haut
     ecart_max: float = 0.0
+    mode: str = "photo"
 
 
 # ----------------------------------------------------------------------------- IA
@@ -344,8 +345,16 @@ def masque_texte(O, ligne):
 
 
 # ----------------------------------------------------------------------------- décomposition
-def decomposer(bgr, rectangles=(), avec_textes=True, avec_sujets=True, progression=None, tres_precis=True):
-    """bgr : image (uint8). rectangles : [(x, y, l, h), ...] éléments choisis à la main."""
+def decomposer(bgr, rectangles=(), avec_textes=True, avec_sujets=True, progression=None, tres_precis=True,
+               mode="auto"):
+    """bgr : image (uint8). rectangles : [(x, y, l, h), ...] éléments choisis à la main.
+    mode : "auto", "graphique" (logo, affiche à fond uni) ou "photo"."""
+    if mode != "photo":
+        B = fond_uni(bgr)
+        if B is None and mode == "graphique":
+            B = np.median(bgr.reshape(-1, 3), axis=0).astype(np.float32)
+        if B is not None:
+            return decomposer_graphique(bgr, B, avec_textes, rectangles, progression)
     def prog(t, f):
         if progression:
             progression(t, f)
@@ -500,3 +509,234 @@ def decomposer(bgr, rectangles=(), avec_textes=True, avec_sujets=True, progressi
 def _rgba(bgr_f, a):
     rgb = cv2.cvtColor(u8(np.round(bgr_f)), cv2.COLOR_BGR2RGB)
     return np.dstack([rgb, np.round(np.clip(a, 0, 1) * 255).astype(np.uint8)])
+
+
+# ============================================================================ mode « affiche à fond uni »
+def fond_uni(bgr, tol=18, part=0.85):
+    """Renvoie la couleur du fond si l'image a un fond uni (logo, affiche simple), sinon None."""
+    H, W = bgr.shape[:2]
+    m = max(4, int(0.03 * min(H, W)))
+    bord = np.concatenate([bgr[:m].reshape(-1, 3), bgr[-m:].reshape(-1, 3),
+                           bgr[:, :m].reshape(-1, 3), bgr[:, -m:].reshape(-1, 3)]).astype(np.float32)
+    B = np.median(bord, axis=0)
+    if (np.linalg.norm(bord - B, axis=1) < tol).mean() < part:
+        return None
+    return B
+
+
+NOMS_COULEURS = [((240, 240, 240), "blanc"), ((20, 20, 20), "noir"), ((128, 128, 128), "gris"),
+                 ((200, 60, 50), "rouge"), ((200, 110, 70), "orange"), ((230, 200, 60), "jaune"),
+                 ((80, 120, 60), "vert"), ((150, 180, 90), "vert clair"), ((20, 60, 70), "bleu-vert foncé"),
+                 ((60, 110, 110), "bleu-vert"), ((40, 70, 140), "bleu"), ((240, 230, 210), "crème"),
+                 ((120, 80, 50), "brun"), ((150, 80, 150), "violet"), ((230, 150, 170), "rose")]
+
+
+def nom_couleur(bgr):
+    r, g, b = bgr[2], bgr[1], bgr[0]
+    return min(NOMS_COULEURS, key=lambda c: (c[0][0] - r) ** 2 + (c[0][1] - g) ** 2 + (c[0][2] - b) ** 2)[1]
+
+
+def lignes_de_lettres(comps, st, H):
+    """Regroupe des composants qui ressemblent à des lettres alignées (même hauteur, même ligne)."""
+    idx = [i for i in comps if 0.15 < st[i, 2] / max(st[i, 3], 1) < 2.5 and 12 <= st[i, 3] <= 0.15 * H
+           and st[i, 4] > 0.2 * st[i, 2] * st[i, 3]]
+    idx.sort(key=lambda i: st[i, 0])
+    groupes = []
+    for i in idx:
+        x, y, w, h = st[i, :4]
+        for g in groupes:
+            gx, gy, gw, gh = g["box"]
+            meme_ligne = abs((y + h / 2) - (gy + gh / 2)) < 0.3 * max(h, gh) and 0.6 < h / max(gh, 1) < 1.6
+            proche = x - (gx + gw) < 1.5 * max(h, gh)
+            if meme_ligne and proche:
+                g["ids"].append(i)
+                x0, y0 = min(gx, x), min(gy, y)
+                g["box"] = (x0, y0, max(gx + gw, x + w) - x0, max(gy + gh, y + h) - y0)
+                break
+        else:
+            groupes.append({"ids": [i], "box": (x, y, w, h)})
+    return [g for g in groupes if len(g["ids"]) >= 2]
+
+
+def separer_formes_collees(c, mini=0.04):
+    """Coupe une forme là où deux parties ne se touchent que par un passage fin."""
+    H, W = c.shape
+    r = max(3, int(0.004 * max(H, W)))
+    coeur = cv2.erode(c, K(2 * r + 1))
+    n, lab, st, _ = cv2.connectedComponentsWithStats(coeur, 8)
+    grands = [i for i in range(1, n) if st[i, 4] >= mini * c.sum()]
+    if len(grands) < 2:
+        return [c]
+    # chaque pixel de la forme va à la partie la plus proche
+    marqueurs = np.zeros((H, W), np.int32)
+    for q, i in enumerate(grands, 1):
+        marqueurs[lab == i] = q
+    dist = np.full((H, W), np.inf, np.float32)
+    proche = np.zeros((H, W), np.int32)
+    for q in range(1, len(grands) + 1):
+        dq = cv2.distanceTransform((marqueurs != q).astype(np.uint8), cv2.DIST_L2, 5)
+        plus = dq < dist
+        dist[plus] = dq[plus]; proche[plus] = q
+    return [((proche == q) & (c > 0)).astype(np.uint8) for q in range(1, len(grands) + 1)]
+
+
+def decomposer_graphique(bgr, B, avec_textes=True, rectangles=(), progression=None):
+    """Logos et affiches à fond uni : pas besoin de reconstruire le fond, il est d'une seule couleur.
+    Chaque forme devient un calque net ; les textes, une ligne par calque ; les grandes formes
+    à plusieurs couleurs sont aussi séparées par couleur."""
+    def prog(t, f):
+        if progression:
+            progression(t, f)
+    O = bgr.astype(np.float32)
+    H, W = bgr.shape[:2]
+    d = np.linalg.norm(O - B.astype(np.float32), axis=2)
+    dur = (d > 30).astype(np.uint8)
+    prog("Repérage des formes…", 0.1)
+
+    # formes : composants, en bouchant les trous colorés (ex. intérieur d'un objectif) mais pas les
+    # trous de la couleur du fond (intérieur d'un O)
+    n, lab, st, _ = cv2.connectedComponentsWithStats(dur, 8)
+    mini = max(30, H * W * 0.00005)
+    comps = [i for i in range(1, n) if st[i, 4] >= mini]
+    colore = (d > 8).astype(np.uint8)
+
+    def remplir(c):
+        ff = c * 255
+        h2 = np.zeros((H + 2, W + 2), np.uint8)
+        cv2.floodFill(ff, h2, (0, 0), 128)
+        trous = (ff == 0)
+        return np.maximum(c, (trous & (colore > 0)).astype(np.uint8))
+
+    # sélections faites à la main : prioritaires
+    pris = np.zeros((H, W), np.uint8)
+    elements = []        # (nom, groupe, masque dur)
+    for k, (x, y, w, h) in enumerate(rectangles, 1):
+        x, y = max(0, int(x)), max(0, int(y))
+        z = np.zeros((H, W), np.uint8); z[y:y + int(h), x:x + int(w)] = 1
+        c = remplir(dur & z)
+        if c.sum():
+            elements.append((f"Sélection {k}", "Éléments", c)); pris |= c
+
+    # textes : lecture + regroupement des lettres alignées (gros titres que la lecture oublie)
+    prog("Lecture des textes…", 0.3)
+    lignes = detecter_textes(bgr, lecteur_texte()) if avec_textes else []
+    lettres_prises = set()
+    textes = []
+    for l in lignes:
+        poly = l["poly"].astype(np.int32)
+        z = np.zeros((H, W), np.uint8); cv2.fillPoly(z, [poly], 1)
+        z = cv2.dilate(z, K(5))
+        ids = [i for i in comps if i not in lettres_prises and
+               (z[lab == i]).mean() > 0.6]
+        if not ids:
+            continue
+        m = np.isin(lab, ids).astype(np.uint8) & (1 - pris)
+        lettres_prises.update(ids)
+        textes.append((l["texte"], m, l))
+    if avec_textes:
+        for g in lignes_de_lettres([i for i in comps if i not in lettres_prises], st, H):
+            m = np.isin(lab, g["ids"]).astype(np.uint8) & (1 - pris)
+            x, y, w, h = g["box"]
+            nom = ""
+            try:
+                r = detecter_textes(bgr[max(0, y - 10):y + h + 10, max(0, x - 10):x + w + 10], lecteur_texte(), 0.3)
+                nom = " ".join(t["texte"] for t in r)
+            except Exception:
+                pass
+            lettres_prises.update(g["ids"])
+            info_poly = np.array([[x, y], [x + w, y], [x + w, y + h], [x, y + h]], np.float32)
+            textes.append((nom, m, {"poly": info_poly, "texte": nom}))
+
+    # les mots d'une même ligne (même hauteur, proches) forment un seul calque
+    def boite(m):
+        ys, xs = np.where(m > 0)
+        return xs.min(), ys.min(), xs.max() + 1, ys.max() + 1
+    textes = [t for t in textes if t[1].sum() > 0]
+    textes.sort(key=lambda t: boite(t[1])[0])
+    fusion = True
+    while fusion:
+        fusion = False
+        for a_ in range(len(textes)):
+            for b_ in range(len(textes)):
+                if a_ == b_:
+                    continue
+                xa0, ya0, xa1, ya1 = boite(textes[a_][1]); xb0, yb0, xb1, yb1 = boite(textes[b_][1])
+                ha, hb = ya1 - ya0, yb1 - yb0
+                if (abs((ya0 + ya1) - (yb0 + yb1)) / 2 < 0.3 * max(ha, hb) and 0.75 < ha / max(hb, 1) < 1.33
+                        and 0 <= xb0 - xa1 < 2.5 * max(ha, hb)):
+                    na, ma, la = textes[a_]; nb, mb, lb = textes[b_]
+                    m = ma | mb
+                    x0, y0, x1, y1 = boite(m)
+                    poly = np.array([[x0, y0], [x1, y0], [x1, y1], [x0, y1]], np.float32)
+                    nn = " ".join(x for x in (na, nb) if x)
+                    textes[a_] = (nn, m, {"poly": poly, "texte": nn})
+                    del textes[b_]
+                    fusion = True
+                    break
+            if fusion:
+                break
+
+    # formes restantes
+    prog("Séparation des formes…", 0.5)
+    formes = [i for i in comps if i not in lettres_prises]
+    formes.sort(key=lambda i: -st[i, 4])
+    total = max(1, sum(st[i, 4] for i in formes))
+    for k, i in enumerate(formes, 1):
+        c = remplir((lab == i).astype(np.uint8)) & (1 - pris)
+        nom = f"Forme {k} ({nom_couleur(O[c > 0].mean(0))})"
+        # formes collées par un point fin (ex. une branche qui touche un cercle) : séparées
+        parties = separer_formes_collees(c)
+        if len(parties) > 1:
+            for q, mq in enumerate(parties, 1):
+                elements.append((f"Forme {k}.{q} ({nom_couleur(O[mq > 0].mean(0))})", "Formes", mq))
+            pris |= c
+            continue
+        elements.append((nom, "Formes", c))
+        pris |= c
+
+    # calques exacts au-dessus d'un fond uni
+    prog("Création des calques…", 0.85)
+    F = np.broadcast_to(B.astype(np.float32), O.shape).copy()
+    res = Resultat(W, H, cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB))
+    res.mode = "graphique"
+    res.calques.append(Calque("Fond (couleur unie)", "Fond", _rgba(F, np.ones((H, W), np.float32)), 0, 0))
+    compo = F.copy()
+
+    def ajouter(nom, groupe, m, info=None):
+        nonlocal compo
+        sup = cv2.dilate(m, K(5)) & (1 - deja)
+        # intérieur des formes bien opaque (sinon les couleurs claires deviendraient transparentes)
+        c, a = finaliser(cv2.erode(m, K(3)).astype(np.float32), O, compo, sup)
+        compo = c * a[..., None] + compo * (1 - a[..., None])
+        ys, xs = np.where(a > 0)
+        if len(xs) == 0:
+            return
+        x0, x1, y0, y1 = xs.min(), xs.max() + 1, ys.min(), ys.max() + 1
+        res.calques.append(Calque(nom, groupe, _rgba(c[y0:y1, x0:x1], a[y0:y1, x0:x1]), int(x0), int(y0), info))
+        deja[sup > 0] = 1
+
+    deja = np.zeros((H, W), np.uint8)
+    for nom, g, m in elements:
+        ajouter(nom, g, m)
+    for k, (nom, m, l) in enumerate(textes, 1):
+        (cx, cy), (rw, rh), ang = cv2.minAreaRect(l["poly"].astype(np.float32))
+        if rw < rh:
+            rw, rh, ang = rh, rw, ang - 90
+        T = O[m > 0]
+        T = T[np.linalg.norm(T - B, axis=1) >= np.percentile(np.linalg.norm(T - B, axis=1), 80)].mean(0) if len(T) else B
+        nom = nom or f"Texte {k}"
+        info = {"texte": nom, "cx": float(cx), "cy": float(cy), "largeur": float(rw), "hauteur": float(rh),
+                "angle": float(ang), "couleur": "#%02x%02x%02x" % (int(T[2]), int(T[1]), int(T[0]))}
+        ajouter(nom[:40], "Textes", m, info)
+    # ce qui reste (petits points, ombres légères) : un dernier calque pour garder l'image exacte
+    reste = (np.abs(compo - O).max(2) > 1).astype(np.uint8)
+    if reste.sum():
+        c, a = finaliser(np.zeros((H, W), np.float32), O, compo, reste)
+        compo = c * a[..., None] + compo * (1 - a[..., None])
+        ys, xs = np.where(a > 0)
+        if len(xs):
+            x0, x1, y0, y1 = xs.min(), xs.max() + 1, ys.min(), ys.max() + 1
+            res.calques.append(Calque("Petits détails", "Formes", _rgba(c[y0:y1, x0:x1], a[y0:y1, x0:x1]), int(x0), int(y0)))
+    res.ecart_max = float(np.abs(compo - O).max())
+    prog("Terminé", 1.0)
+    return res

@@ -1,6 +1,6 @@
 ; Installateur Windows de Crerik Calques (Inno Setup 6)
 #define MyAppName "Crerik Calques"
-#define MyAppVersion "1.5"
+#define MyAppVersion "1.6"
 #define MyAppPublisher "Crerik-photography (avec l'IA Claude)"
 #define MyAppExeName "CrerikCalques.exe"
 

@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QFileDialog, QFrame, QGr
 
 from . import export, moteur
 
-VERSION = "1.5"
+VERSION = "1.6"
 FORMATS = "Images et PDF (*.jpg *.jpeg *.png *.webp *.tif *.tiff *.bmp *.pdf)"
 APERCU_MAX = 1800
 
@@ -394,7 +394,8 @@ class Fenetre(QMainWindow):
         self.historique = []
         for b in (self.b_ajout, self.b_retrait):
             b.setEnabled(True)
-        self.l_etat.setText(f"Terminé : {len(res.calques)} calques. Décochez un calque pour voir ce qu'il y a dessous.")
+        genre = "affiche à fond uni" if res.mode == "graphique" else "photo"
+        self.l_etat.setText(f"Terminé ({genre}) : {len(res.calques)} calques. Décochez un calque pour voir ce qu'il y a dessous.")
         self.maj_apercu()
 
     def maj_apercu(self, *_):

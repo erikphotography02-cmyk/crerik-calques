@@ -60,6 +60,12 @@ jobs:
           Write-Host "Ecart avec l'original : $ecart"
           if ($ecart -gt 2) { Write-Host "::warning::Les calques ne redonnent pas exactement l'image (ecart $ecart)" }
 
+      - name: Essai réel sur Windows (logo à fond uni)
+        run: |
+          $p = Start-Process -FilePath "dist\CrerikCalques\CrerikCalques.exe" -ArgumentList "--decomposer", "$PWD\tests\logo.png" -Wait -PassThru
+          if (-not (Test-Path "tests\logo - calques\logo - calques.psd")) { Get-Content "$env:LOCALAPPDATA\CrerikCalques\journal.txt" -Tail 30; throw "Le PSD du logo n'a pas été créé" }
+          Get-ChildItem "tests\logo - calques\logo - éléments PNG" | Select-Object Name
+
       - name: Garder un aperçu de l'essai (branche resultats-essai)
         continue-on-error: true
         run: |
